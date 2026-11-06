@@ -1,0 +1,191 @@
+'use client';
+
+import React, { useState } from 'react';
+import * as XLSX from 'xlsx';
+import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { ItemRequerimiento, ItemOrdenCompra } from '@/domain/types';
+import { parsearRequerimientos, parsearOrdenesCompra } from '@/core/parser';
+
+interface FileUploaderProps {
+  onDataLoaded: (rqs: ItemRequerimiento[], ocs: ItemOrdenCompra[]) => void;
+}
+
+export const FileUploader: React.FC<FileUploaderProps> = ({ onDataLoaded }) => {
+  const [rqFile, setRqFile] = useState<File | null>(null);
+  const [ocFile, setOcFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [progressMsg, setProgressMsg] = useState<string>('');
+
+  const leerExcelAsync = (file: File): Promise<Record<string, any>[]> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target?.result as ArrayBuffer);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json<Record<string, any>>(firstSheet);
+          resolve(json);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.onerror = (err) => reject(err);
+      reader.readAsArrayBuffer(file);
+    });
+  };
+
+  const procesarArchivos = async () => {
+    if (!rqFile || !ocFile) {
+      setErrorMsg('Debes seleccionar ambos archivos Excel para continuar.');
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      setProgressMsg('Leyendo archivo de Requerimientos...');
+
+      const rawRqs = await leerExcelAsync(rqFile);
+      setProgressMsg(`Procesando ${rawRqs.length.toLocaleString()} requerimientos...`);
+      const rqs = parsearRequerimientos(rawRqs);
+
+      setProgressMsg('Leyendo archivo de Órdenes de Compra...');
+      const rawOcs = await leerExcelAsync(ocFile);
+      setProgressMsg(`Procesando ${rawOcs.length.toLocaleString()} órdenes de compra...`);
+      const ocs = parsearOrdenesCompra(rawOcs);
+
+      setProgressMsg('Conciliando bases de datos...');
+      onDataLoaded(rqs, ocs);
+    } catch (err: any) {
+      console.error(err);
+      setErrorMsg(
+        'Ocurrió un error al procesar los archivos Excel. Verifica que correspondan al formato esperado.'
+      );
+    } finally {
+      setLoading(false);
+      setProgressMsg('');
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto my-10 p-8 bg-white rounded-2xl shadow-xl border border-slate-200">
+      <div className="text-center mb-8">
+        <h2 className="text-2xl font-black text-slate-800 tracking-tight">
+          Carga de Reportes de Abastecimiento
+        </h2>
+        <p className="text-sm text-slate-500 mt-1 max-w-lg mx-auto">
+          Sube tus archivos de Excel para sincronizar y analizar automáticamente los requerimientos y órdenes de compra de HPI.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+        {/* Input REPORTE_RQ */}
+        <div
+          className={`border-2 border-dashed rounded-xl p-6 text-center transition-all ${
+            rqFile
+              ? 'border-blue-500 bg-blue-50/50'
+              : 'border-slate-300 hover:border-blue-400 bg-slate-50/50'
+          }`}
+        >
+          <div className="w-12 h-12 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
+            <FileSpreadsheet className="w-6 h-6" />
+          </div>
+          <h3 className="font-bold text-slate-800 text-sm">REPORTE_RQ.xlsx</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            Requerimientos (se filtran automáticamente los &quot;Aceptados&quot;)
+          </p>
+
+          <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{rqFile ? 'Cambiar archivo' : 'Seleccionar Excel'}</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.[0]) setRqFile(e.target.files[0]);
+              }}
+            />
+          </label>
+
+          {rqFile && (
+            <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-600">
+              <CheckCircle2 className="w-4 h-4" />
+              <span className="truncate max-w-[200px]">{rqFile.name}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Input REPORTE_OC */}
+        <div
+          className={`border-2 border-dashed rounded-xl p-6 text-center transition-all ${
+            ocFile
+              ? 'border-indigo-500 bg-indigo-50/50'
+              : 'border-slate-300 hover:border-indigo-400 bg-slate-50/50'
+          }`}
+        >
+          <div className="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto mb-3">
+            <FileSpreadsheet className="w-6 h-6" />
+          </div>
+          <h3 className="font-bold text-slate-800 text-sm">REPORTE_OC.xlsx</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            Órdenes de Compra (solo &quot;Aprobado&quot; y &quot;Emitido&quot;)
+          </p>
+
+          <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{ocFile ? 'Cambiar archivo' : 'Seleccionar Excel'}</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.[0]) setOcFile(e.target.files[0]);
+              }}
+            />
+          </label>
+
+          {ocFile && (
+            <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-600">
+              <CheckCircle2 className="w-4 h-4" />
+              <span className="truncate max-w-[200px]">{ocFile.name}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      <div className="text-center">
+        <button
+          onClick={procesarArchivos}
+          disabled={!rqFile || !ocFile || loading}
+          className={`w-full sm:w-auto px-8 py-3 rounded-xl font-bold text-sm shadow-lg transition-all flex items-center justify-center gap-2 mx-auto ${
+            rqFile && ocFile && !loading
+              ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/25 cursor-pointer active:scale-95'
+              : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+          }`}
+        >
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>{progressMsg || 'Procesando...'}</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Generar Dashboards de Abastecimiento</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+};

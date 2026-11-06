@@ -1,0 +1,34 @@
+# Dependencias
+node_modules/
+/.pnp
+.pnp.js
+
+# Build y producción
+.next/
+out/
+build/
+dist/
+
+# Entornos y secretos
+.env
+.env*.local
+
+# Logs y depuración
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Cobertura de pruebas (Vitest)
+coverage/
+
+# IDEs y SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# (Opcional) Archivos de datos locales / temporales
+# Si NO quieres subir los Excel al repositorio, descomenta las siguientes líneas:
+*.xlsx
+*.xls
