@@ -1,7 +1,7 @@
 # ESPECIFICACIÓN TÉCNICA Y FUNCIONAL (SDD)
 ## Sistema de Conciliación y Dashboard de Abastecimiento por OT — HPI Manufacturing
 
-- **Versión de la Especificación:** 1.0.0
+- **Versión de la Especificación:** 1.3.0 (Normalización Canónica Numérica y Descarte de Movimientos de Almacén sin OT)
 - **Metodología:** Spec-Driven Development (SDD) & Test-Driven Development (TDD)
 - **Estado:** Congelado / Listo para Fase TDD
 - **Compatibilidad Tecnológica:** 100% Agnóstico (Aplica a cualquier lenguaje de backend/frontend)
@@ -10,11 +10,12 @@
 
 ## 1. Alcance y Propósito del Sistema
 
-El sistema tiene como objetivo automatizar la ingesta, limpieza, cruce relacional y análisis de dos fuentes de datos operativas en formato Excel:
+El sistema tiene como objetivo automatizar la ingesta, limpieza, cruce relacional y análisis de tres fuentes de datos operativas en formato Excel:
 1. `REPORTE_RQ.xlsx`: Requerimientos de taller solicitados para Órdenes de Trabajo (OT) o Centros de Costo (CC).
 2. `REPORTE_OC.xlsx`: Órdenes de Compra generadas por el área de compras asociadas a dichas OTs/CCs.
+3. `Reporte-Ingresos-detallado.xlsx`: Registro de kardex y movimientos de almacén (despacho de stock existente hacia las OTs).
 
-A partir de estas fuentes, el sistema calcula de forma determinística la trazabilidad de abastecimiento por **OT** (a nivel macro) y por **SKU** (a nivel micro), exponiendo los resultados para vistas gerenciales y operativas.
+A partir de estas fuentes, el sistema calcula de forma determinística la trazabilidad de abastecimiento por **OT** (a nivel macro) y por **SKU** (a nivel micro), evaluando la cobertura real como la **suma del stock entregado por almacén más las compras emitidas**, evitando falsos positivos de compras parciales.
 
 ---
 
@@ -61,127 +62,108 @@ A partir de estas fuentes, el sistema calcula de forma determinística la trazab
 
 ---
 
+### 2.3 Esquema `Reporte-Ingresos-detallado` (Salidas de Stock de Almacén)
+
+| Nombre de Columna en Excel | Tipo Canónico | Obligatorio | Regla de Validación / Transformación |
+| :--- | :--- | :---: | :--- |
+| `MOVIMIENTO` | Texto | Sí | **Filtro obligatorio:** Procesar estrictamente filas donde `MOVIMIENTO == "Salida"`. Descartar `"Entrada"`, `"Ajuste"`, etc. |
+| `NOTA INGRESO` | Texto | Sí | Contiene la referencia a la OT. Extraer código canónico mediante regex (ej. `"PARA OT - 2309"` o `"OT- 2309"` $\rightarrow$ `"OT-2309"`). Si no referencia una OT válida, descartar. |
+| `SKU` | Texto | Sí | Código del material despachado. Normalizar mayúsculas y espacios. |
+| `CANTIDAD` | Decimal ($\ge 0$) | Sí | Cantidad entregada desde almacén para la OT. |
+| `FECHA DE MOVIMIENTO` | Fecha (YYYY-MM-DD) | No | Fecha en la que se realizó el vale de salida/despacho. |
+| `N° DOCUMENTO` | Texto | No | Código del vale de salida (ej. `"REL-5505"`). |
+
+---
+
 ## 3. Modelo de Entidades de Dominio (Domain Entities)
 
-Independientemente del lenguaje de programación a utilizar, el núcleo debe instanciar las siguientes entidades inmutables o estructuras de datos:
-
 ```
-┌─────────────────────────┐           ┌─────────────────────────┐
-│    ItemRequerimiento    │           │    ItemOrdenCompra      │
-├─────────────────────────┤           ├─────────────────────────┤
-│ id_rq: String           │           │ id_oc: String           │
-│ ot_cc: String           │           │ cc_ot: String           │
-│ sku: String             │           │ sku: String             │
-│ descripcion: String     │           │ articulo: String        │
-│ cantidad: Decimal       │           │ cantidad: Decimal       │
-│ fecha_rq: Date          │           │ fecha_emision: Date     │
-│ solicitante: String     │           │ proveedor: String       │
-│ estado_rq: String       │           │ precio: Decimal         │
-└────────────┬────────────┘           │ moneda: String          │
-             │                        │ estado_oc: String       │
-             │                        └────────────┬────────────┘
-             │                                     │
-             └──────────────────┬──────────────────┘
-                                │
-                                ▼
-             ┌─────────────────────────────────────┐
-             │       ItemConciliado (Por SKU)      │
-             ├─────────────────────────────────────┤
-             │ ot: String                          │
-             │ sku: String                         │
-             │ descripcion: String                 │
-             │ cantidad_solicitada: Decimal        │
-             │ cantidad_comprada: Decimal          │
-             │ saldo_pendiente: Decimal            │
-             │ estado_cobertura: EstadoCobertura   │
-             │ ordenes_compra_asociadas: List<OC>  │
-             └──────────────────┬──────────────────┘
-                                │
-                                ▼
-             ┌─────────────────────────────────────┐
-             │         BalanceOT (Por OT)          │
-             ├─────────────────────────────────────┤
-             │ codigo_ot: String                   │
-             │ total_skus_requeridos: Int          │
-             │ total_skus_atendidos_total: Int     │
-             │ total_skus_atendidos_parcial: Int   │
-             │ total_skus_pendientes: Int          │
-             │ porcentaje_cobertura_items: Decimal │
-             │ estado_ot: EstadoOT                 │
-             │ items: List<ItemConciliado>         │
-             └─────────────────────────────────────┘
+┌─────────────────────────┐   ┌─────────────────────────┐   ┌─────────────────────────┐
+│    ItemRequerimiento    │   │    ItemOrdenCompra      │   │   ItemSalidaAlmacen     │
+├─────────────────────────┤   ├─────────────────────────┤   ├─────────────────────────┤
+│ id_rq: String           │   │ id_oc: String           │   │ id_documento: String    │
+│ ot_cc: String           │   │ cc_ot: String           │   │ ot_extraida: String     │
+│ sku: String             │   │ sku: String             │   │ sku: String             │
+│ cantidad: Decimal       │   │ cantidad: Decimal       │   │ cantidad: Decimal       │
+│ estado_rq: "Aceptado"   │   │ estado: Aprobado/Emitido│   │ movimiento: "Salida"    │
+└────────────┬────────────┘   └────────────┬────────────┘   └────────────┬────────────┘
+             │                             │                             │
+             └─────────────────────────────┼─────────────────────────────┘
+                                           │
+                                           ▼
+                        ┌─────────────────────────────────────┐
+                        │       ItemConciliado (Por SKU)      │
+                        ├─────────────────────────────────────┤
+                        │ ot: String                          │
+                        │ sku: String                         │
+                        │ descripcion: String                 │
+                        │ cantidad_solicitada: Decimal        │
+                        │ cantidad_almacen: Decimal           │  <-- Stock existente
+                        │ cantidad_comprada: Decimal          │  <-- Compra nueva
+                        │ cantidad_atendida_total: Decimal    │  <-- Almacén + Compra
+                        │ saldo_pendiente: Decimal            │
+                        │ estado_cobertura: EstadoCobertura   │
+                        │ ordenes_compra_asociadas: List<OC>  │
+                        └──────────────────┬──────────────────┘
+                                           │
+                                           ▼
+                        ┌─────────────────────────────────────┐
+                        │         BalanceOT (Por OT)          │
+                        ├─────────────────────────────────────┤
+                        │ codigo_ot: String                   │
+                        │ total_skus_requeridos: Int          │
+                        │ total_skus_atendidos_completos: Int │
+                        │ total_skus_atendidos_parciales: Int │
+                        │ total_skus_pendientes: Int          │
+                        │ porcentaje_cobertura_items: Decimal │
+                        │ estado_ot: EstadoOT                 │
+                        │ items: List<ItemConciliado>         │
+                        └─────────────────────────────────────┘
 ```
 
 ---
 
-## 4. Algoritmos y Reglas Matemáticas de Conciliación
+## 4. Algoritmos y Reglas Matemáticas de Conciliación (Actualizado)
 
-### 4.1 Agrupación de Cantidades dentro de una misma OT
+### 4.1 Consolidación de Cantidades dentro de la OT
 Dado un código de Orden de Trabajo $O$ y un material $S$ (SKU):
 
 $$Qty_{solicitada}(O, S) = \sum_{r \in RQ_{aceptados}(O, S)} r.cantidad$$
 
+$$Qty_{almacen}(O, S) = \sum_{a \in Almacen_{salidas}(O, S)} a.cantidad$$
+
 $$Qty_{comprada}(O, S) = \sum_{c \in OC_{validas}(O, S)} c.cantidad$$
 
-### 4.2 Cálculo del Saldo Pendiente
-$$\text{Saldo}(O, S) = \max\Big(0, \; Qty_{solicitada}(O, S) - Qty_{comprada}(O, S)\Big)$$
+### 4.2 Cantidad Atendida Total y Saldo Pendiente
+$$Qty_{atendida\_total}(O, S) = Qty_{almacen}(O, S) + Qty_{comprada}(O, S)$$
+
+$$Saldo(O, S) = \max\Big(0, \; Qty_{solicitada}(O, S) - Qty_{atendida\_total}(O, S)\Big)$$
 
 ### 4.3 Clasificación del Estado de Cobertura del SKU (`EstadoCobertura`)
-Para cada SKU $S$ en la OT $O$:
-
 $$\text{Estado}(O, S) = \begin{cases} 
-\text{"COMPLETO"}, & \text{si } Qty_{comprada}(O, S) \ge Qty_{solicitada}(O, S) \\
-\text{"PARCIAL"}, & \text{si } 0 < Qty_{comprada}(O, S) < Qty_{solicitada}(O, S) \\
-\text{"PENDIENTE"}, & \text{si } Qty_{comprada}(O, S) == 0 
+\text{"COMPLETO"}, & \text{si } Qty_{atendida\_total}(O, S) \ge Qty_{solicitada}(O, S) \\
+\text{"PARCIAL"}, & \text{si } 0 < Qty_{atendida\_total}(O, S) < Qty_{solicitada}(O, S) \\
+\text{"PENDIENTE"}, & \text{si } Qty_{atendida\_total}(O, S) == 0 
 \end{cases}$$
-
-> **Nota para compras no planificadas (Directas):** Si existe un SKU con $Qty_{comprada} > 0$ en la OT pero con $Qty_{solicitada} == 0$, su estado se clasificará como `"COMPRA DIRECTA / EXTRA"`.
-
-### 4.4 Indicadores a Nivel de OT
-1. **Porcentaje de Cobertura por Ítems (% SKUs Atendidos Completos):**
-   $$\% \text{Cobertura Ítems}(O) = \left( \frac{\text{Conteo de SKUs con Estado COMPLETO}}{\text{Total de SKUs Requeridos}} \right) \times 100$$
-
-2. **Estado Operativo Global de la OT (`EstadoOT`):**
-   * 🟢 **COMPLETA:** $100\%$ de los SKUs requeridos tienen estado `"COMPLETO"`.
-   * 🟡 **EN PROCESO:** Al menos 1 SKU tiene estado `"COMPLETO"` o `"PARCIAL"`, pero aún existen SKUs `"PENDIENTES"` o con saldo $> 0$.
-   * 🔴 **SIN ATENCIÓN (CRÍTICA):** El $100\%$ de los SKUs requeridos tienen estado `"PENDIENTE"` ($Qty_{comprada} = 0$).
 
 ---
 
 ## 5. Casos de Prueba Canónicos (Suite de Pruebas TDD)
 
-La suite de pruebas automatizadas debe validar exhaustivamente los siguientes escenarios:
-
-### Grupo 1: Ingesta y Limpieza de Datos
-* **TC-01 [Filtro RQ]:** Al procesar filas de RQ con estados `"Aceptado"`, `"Anulado"` y `"Emitido"`, únicamente las filas con `"Aceptado"` deben estar presentes en el conjunto filtrado.
-* **TC-02 [Ignorar Columna RQ]:** El cargador no debe procesar ni depender de los valores de la columna `"ORDEN COMPRA"` de `REPORTE_RQ`.
-* **TC-03 [Filtro OC]:** Al procesar filas de OC con estados `"Aprobado"`, `"Emitido"` y `"Anulado"`, se deben incluir `"Aprobado"` y `"Emitido"`, y excluir completamente `"Anulado"`.
-* **TC-04 [Normalización]:** Claves con espacios en blanco o minúsculas (ej. `" ot-1659 "` vs `"OT-1659"`) deben coincidir correctamente tras la normalización.
-
-### Grupo 2: Conciliación por OT y SKU
-* **TC-05 [Consolidación Múltiple RQ]:** Si en la OT-100 existen 2 solicitudes del SKU `HPI-01` (una por 3 unidades y otra por 2 unidades), la cantidad solicitada total debe ser exactamente 5.
-* **TC-06 [Consolidación Múltiple OC (Entregas Parciales)]:** Si para la OT-100 y SKU `HPI-01` existen 2 órdenes de compra (una por 2 unidades y otra por 3 unidades), la cantidad comprada total debe ser exactamente 5.
-* **TC-07 [SKU Completo]:** Con $Qty_{solicitada} = 4$ y $Qty_{comprada} = 4$, el saldo debe ser $0$ y el estado `"COMPLETO"`.
-* **TC-08 [SKU Parcial]:** Con $Qty_{solicitada} = 10$ y $Qty_{comprada} = 6$, el saldo debe ser $4$ y el estado `"PARCIAL"`.
-* **TC-09 [SKU Pendiente (Sin OC)]:** Con $Qty_{solicitada} = 5$ y $Qty_{comprada} = 0$, el saldo debe ser $5$ y el estado `"PENDIENTE"`.
-* **TC-10 [Sobreatención]:** Con $Qty_{solicitada} = 2$ y $Qty_{comprada} = 3$, el saldo pendiente debe ser $0$ (o indicar excedente de $+1$) y el estado clasificarse como `"COMPLETO"`.
-* **TC-11 [Compra Directa]:** Si una OC referencia a la OT-100 con SKU `HPI-99` pero dicho SKU no tiene RQ previo, no debe provocar un error; debe reportarse como `"COMPRA DIRECTA"`.
-
-### Grupo 3: Agregación de Métricas de la OT
-* **TC-12 [Semáforo OT Completa]:** Si una OT tiene 5 SKUs requeridos y los 5 están `"COMPLETO"`, la OT debe tener estado `"COMPLETA"` y cobertura $100\%$.
-* **TC-13 [Semáforo OT En Proceso]:** Si una OT tiene 4 SKUs (2 completos, 1 parcial, 1 pendiente), el estado de la OT debe ser `"EN PROCESO"` y cobertura $50\%$.
-* **TC-14 [Semáforo OT Crítica]:** Si una OT tiene 3 SKUs y ninguno tiene OC, el estado debe ser `"SIN ATENCIÓN"` y cobertura $0\%$.
-
-### Grupo 4: Métricas Gerenciales por Rango de Fechas
-* **TC-15 [Filtro Temporal]:** Al aplicar un filtro de fechas del `2026-01-01` al `2026-01-31`, solo se deben contabilizar RQs y OCs cuyas fechas estén contenidas en dicho intervalo inclusivo.
-* **TC-16 [Monto Comprometido Multimoneda]:** La suma de montos valorizados debe totalizarse de manera separada: Total Soles (PEN) y Total Dólares (USD), sin mezclarse en una sola cifra.
-
----
-
-## 6. Salida de la Especificación hacia la Fase TDD
-
-Una vez aprobada esta especificación:
-1. Se define el stack tecnológico o lenguaje objetivo.
-2. Se escriben las pruebas del Grupo 1 al Grupo 4 en el ejecutor de pruebas correspondiente (**Fase RED**).
-3. Se implementan los modelos y funciones hasta que el 100% de las pruebas estén en verde (**Fase GREEN**).
-4. Se procede a montar la interfaz gráfica o API sobre el motor ya certificado (**Fase UI**).
+* **TC-01 a TC-04:** Ingesta y filtrado de Requerimientos y Órdenes de Compra.
+* **TC-05 a TC-11:** Consolidación por OT y SKU, cálculo de saldos y semáforos.
+* **TC-12 a TC-14:** Semáforos de OT (`COMPLETA`, `EN PROCESO`, `SIN ATENCION`).
+* **TC-15 a TC-16:** Filtros de fechas y montos multimoneda.
+* **TC-17 [NUEVO - Atención Mixta Almacén + Compra]:**
+  * Dado un requerimiento para la `OT-2309` con SKU `REP-100` y $Qty_{solicitada} = 20$.
+  * Y un movimiento de salida de almacén para la `OT-2309` con $Qty_{almacen} = 4$.
+  * Y una orden de compra para la `OT-2309` con $Qty_{comprada} = 16$.
+  * Al conciliar, $Qty_{atendida\_total} = 20$, $\text{Saldo} = 0$ y el estado debe ser `"COMPLETO"`.
+* **TC-18 [NUEVO - Ingesta de Almacén]:**
+  * Al procesar filas de `Reporte-Ingresos-detallado`, filtrar solo filas con `MOVIMIENTO == "Salida"` y extraer correctamente la OT desde notas como `"PARA OT - 2309"` $\rightarrow$ `"OT-2309"`.
+* **TC-19 [NUEVO - Normalización Tolerante a Variaciones Tipográficas]:**
+  * Extracción y normalización resiliente de OT desde el campo libre `NOTA INGRESO` soportando errores de digitación (`"PORA OT-2032"`, `"OT 2325"`, `"O.T. 2325"`, `"OT: 2325"`, `"PARA STOCK Y 2361"` $\rightarrow$ `OT-XXXX`).
+* **TC-20 [NUEVO - Descarte de Salidas sin OT en Almacén]:**
+  * Movimientos de almacén que no contengan ningún número de OT (ej. `"CONTEO FISICO"`, `"ERROR DE CONTEO"`, `"PARA STOCK"`, notas vacías) se evalúan como OT vacía y son descartados del procesamiento de OTs.
+* **TC-21 [NUEVO - Normalización Canónica por Identificador Numérico]:**
+  * Toda referencia a una OT escrita puramente como número (`3454` en Almacén, `3454` en OC y `OT-3454` en RQ) se normaliza unívocamente al formato canónico `OT-3454` para garantizar el cruce perfecto entre las tres fuentes.

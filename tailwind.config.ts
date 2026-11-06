@@ -8,6 +8,13 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontSize: {
+        meta: ['12px', { lineHeight: '16px' }],
+        table: ['13px', { lineHeight: '18px' }],
+        body: ['15px', { lineHeight: '22px' }],
+        'section-title': ['18px', { lineHeight: '24px' }],
+        kpi: ['24px', { lineHeight: '28px' }],
+      },
       colors: {
         hpi: {
           blue: '#0B2545',

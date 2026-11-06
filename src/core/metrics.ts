@@ -2,16 +2,18 @@ import {
   BalanceOT,
   ItemOrdenCompra,
   ItemRequerimiento,
+  ItemSalidaAlmacen,
   MetricasGerenciales,
 } from '@/domain/types';
 import { conciliarOt, normalizarCodigo } from './matcher';
 
 /**
- * Concilia todas las OTs encontradas tanto en los requerimientos como en las órdenes de compra.
+ * Concilia todas las OTs encontradas en requerimientos, órdenes de compra y salidas de almacén.
  */
 export function conciliarTodasLasOts(
   todosRqs: ItemRequerimiento[],
-  todasOcs: ItemOrdenCompra[]
+  todasOcs: ItemOrdenCompra[],
+  salidasAlmacen: ItemSalidaAlmacen[] = []
 ): BalanceOT[] {
   const codigosOts = new Set<string>();
 
@@ -25,10 +27,15 @@ export function conciliarTodasLasOts(
     if (ot) codigosOts.add(ot);
   }
 
+  for (const s of salidasAlmacen) {
+    const ot = normalizarCodigo(s.ot);
+    if (ot) codigosOts.add(ot);
+  }
+
   const balances: BalanceOT[] = [];
 
   for (const ot of codigosOts) {
-    balances.push(conciliarOt(ot, todosRqs, todasOcs));
+    balances.push(conciliarOt(ot, todosRqs, todasOcs, salidasAlmacen));
   }
 
   // Ordenar OTs por criticidad: primero SIN ATENCION, luego EN PROCESO, finalmente COMPLETA
@@ -48,28 +55,40 @@ export function conciliarTodasLasOts(
 }
 
 /**
- * Filtra los conjuntos de datos de RQ y OC por rango de fechas (YYYY-MM-DD).
+ * Filtra los conjuntos de datos de RQ, OC y Almacén por rango de fechas (YYYY-MM-DD).
  */
 export function filtrarPorRangoFechas(
   rqs: ItemRequerimiento[],
   ocs: ItemOrdenCompra[],
   fechaInicio?: string,
-  fechaFin?: string
-): { rqsFiltrados: ItemRequerimiento[]; ocsFiltradas: ItemOrdenCompra[] } {
+  fechaFin?: string,
+  salidasAlmacen: ItemSalidaAlmacen[] = []
+): {
+  rqsFiltrados: ItemRequerimiento[];
+  ocsFiltradas: ItemOrdenCompra[];
+  salidasFiltradas: ItemSalidaAlmacen[];
+} {
   let rqsFiltrados = rqs;
   let ocsFiltradas = ocs;
+  let salidasFiltradas = salidasAlmacen;
 
   if (fechaInicio) {
     rqsFiltrados = rqsFiltrados.filter((r) => !r.fechaRq || r.fechaRq >= fechaInicio);
     ocsFiltradas = ocsFiltradas.filter((o) => !o.fechaEmision || o.fechaEmision >= fechaInicio);
+    salidasFiltradas = salidasFiltradas.filter(
+      (s) => !s.fechaMovimiento || s.fechaMovimiento >= fechaInicio
+    );
   }
 
   if (fechaFin) {
     rqsFiltrados = rqsFiltrados.filter((r) => !r.fechaRq || r.fechaRq <= fechaFin);
     ocsFiltradas = ocsFiltradas.filter((o) => !o.fechaEmision || o.fechaEmision <= fechaFin);
+    salidasFiltradas = salidasFiltradas.filter(
+      (s) => !s.fechaMovimiento || s.fechaMovimiento <= fechaFin
+    );
   }
 
-  return { rqsFiltrados, ocsFiltradas };
+  return { rqsFiltrados, ocsFiltradas, salidasFiltradas };
 }
 
 /**
@@ -77,9 +96,10 @@ export function filtrarPorRangoFechas(
  */
 export function calcularMetricasGerenciales(
   rqs: ItemRequerimiento[],
-  ocs: ItemOrdenCompra[]
+  ocs: ItemOrdenCompra[],
+  salidasAlmacen: ItemSalidaAlmacen[] = []
 ): MetricasGerenciales {
-  const balances = conciliarTodasLasOts(rqs, ocs);
+  const balances = conciliarTodasLasOts(rqs, ocs, salidasAlmacen);
 
   let totalOtsCompletas = 0;
   let totalOtsEnProceso = 0;

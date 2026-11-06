@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ItemRequerimiento, ItemOrdenCompra } from '@/domain/types';
+import { ItemRequerimiento, ItemOrdenCompra, ItemSalidaAlmacen } from '@/domain/types';
 import { conciliarOt } from '@/core/matcher';
 
 describe('TDD Suite: Conciliador de OT y SKU (SPEC Grupo 2)', () => {
@@ -215,5 +215,56 @@ describe('TDD Suite: Conciliador de OT y SKU (SPEC Grupo 2)', () => {
     expect(balance.items[0].cantidadSolicitada).toBe(0);
     expect(balance.items[0].cantidadComprada).toBe(1);
     expect(balance.items[0].saldoPendiente).toBe(0);
+  });
+
+  it('TC-17: debe marcar como COMPLETO cuando Stock Almacén + Compra OC cubren la solicitud', () => {
+    // Requerimiento: 20 unidades
+    const rqs: ItemRequerimiento[] = [
+      {
+        idRq: '1',
+        fechaRq: '2026-01-10',
+        estadoRq: 'Aceptado',
+        otCc: 'OT-2309',
+        sku: 'REP-100',
+        descripcion: 'VALVULA',
+        cantidad: 20,
+      },
+    ];
+
+    // Almacén: 4 unidades despachadas
+    const salidasAlmacen: ItemSalidaAlmacen[] = [
+      {
+        idDocumento: 'REL-5505',
+        movimiento: 'Salida',
+        ot: 'OT-2309',
+        sku: 'REP-100',
+        cantidad: 4,
+      },
+    ];
+
+    // Compra: 16 unidades compradas
+    const ocs: ItemOrdenCompra[] = [
+      {
+        idOc: 'OC-901',
+        fechaEmision: '2026-01-15',
+        ccOt: 'OT-2309',
+        sku: 'REP-100',
+        articulo: 'VALVULA',
+        cantidad: 16,
+        moneda: 'SOLES',
+        estado: 'Aprobado',
+      },
+    ];
+
+    const balance = conciliarOt('OT-2309', rqs, ocs, salidasAlmacen);
+
+    expect(balance.items).toHaveLength(1);
+    const item = balance.items[0];
+    expect(item.cantidadSolicitada).toBe(20);
+    expect(item.cantidadAlmacen).toBe(4);
+    expect(item.cantidadComprada).toBe(16);
+    expect(item.cantidadAtendidaTotal).toBe(20);
+    expect(item.saldoPendiente).toBe(0);
+    expect(item.estadoCobertura).toBe('COMPLETO');
   });
 });

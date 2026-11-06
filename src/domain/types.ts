@@ -1,7 +1,7 @@
 /**
  * TIPOS Y CONTRATOS DE DOMINIO (SDD)
  * Sistema de Conciliación de Abastecimiento por OT - HPI Manufacturing
- * Basado en SPEC_CONCILIACION_HPI.md v1.0.0
+ * Basado en SPEC_CONCILIACION_HPI.md v1.1.0
  */
 
 // 1. Estados Canónicos
@@ -47,13 +47,27 @@ export interface ItemOrdenCompra {
   rqSolpedRef?: string;
 }
 
-// 4. Detalle de Ítem Conciliado (Nivel Micro / SKU dentro de la OT)
+// 4. Modelo de Despacho de Almacén (Ingesta limpia desde Reporte-Ingresos-detallado)
+export interface ItemSalidaAlmacen {
+  idDocumento?: string;
+  fechaMovimiento?: string;
+  movimiento: string; // Normalizado: "Salida"
+  ot: string; // Normalizado: ej. "OT-2309"
+  sku: string; // Normalizado
+  cantidad: number;
+  articulo?: string;
+  notaIngresoOriginal?: string;
+}
+
+// 5. Detalle de Ítem Conciliado (Nivel Micro / SKU dentro de la OT)
 export interface ItemConciliado {
   ot: string;
   sku: string;
   descripcion: string;
   cantidadSolicitada: number;
-  cantidadComprada: number;
+  cantidadAlmacen: number; // Stock despachado desde almacén
+  cantidadComprada: number; // Stock comprado vía OC
+  cantidadAtendidaTotal: number; // Almacén + Comprada
   saldoPendiente: number;
   estadoCobertura: EstadoCobertura;
   ordenesCompra: Array<{
@@ -65,9 +79,14 @@ export interface ItemConciliado {
     moneda: string;
     comprador?: string;
   }>;
+  salidasAlmacen?: Array<{
+    fechaMovimiento?: string;
+    cantidad: number;
+    notaIngresoOriginal?: string;
+  }>;
 }
 
-// 5. Balance Consolidado de la OT (Nivel Macro / OT)
+// 6. Balance Consolidado de la OT (Nivel Macro / OT)
 export interface BalanceOT {
   codigoOt: string;
   cliente?: string;
@@ -81,7 +100,7 @@ export interface BalanceOT {
   items: ItemConciliado[];
 }
 
-// 6. Métricas Consolidadas Gerenciales (Nivel Ejecutivo)
+// 7. Métricas Consolidadas Gerenciales (Nivel Ejecutivo)
 export interface MetricasGerenciales {
   totalOts: number;
   totalOtsCompletas: number;

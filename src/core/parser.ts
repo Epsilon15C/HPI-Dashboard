@@ -1,5 +1,5 @@
-import { ItemRequerimiento, ItemOrdenCompra } from '@/domain/types';
-import { normalizarCodigo } from './matcher';
+import { ItemRequerimiento, ItemOrdenCompra, ItemSalidaAlmacen } from '@/domain/types';
+import { normalizarCodigo, normalizarOt } from './matcher';
 
 /**
  * Normaliza fechas procedentes de Excel (strings DD/MM/YYYY, YYYY-MM-DD o números seriales de Excel)
@@ -61,7 +61,7 @@ export function parsearRequerimientos(filasCrudas: Record<string, any>[]): ItemR
     const cantidadRaw = fila['CANTIDAD'] ?? fila['Cantidad'] ?? 0;
     const idRqRaw = fila['N° DE RQ'] ?? fila['N° RQ'] ?? fila['N°'] ?? fila['ID'];
 
-    const otCc = normalizarCodigo(otCcRaw);
+    const otCc = normalizarOt(otCcRaw) || normalizarCodigo(otCcRaw);
     const sku = normalizarCodigo(skuRaw);
     const cantidad = Number(String(cantidadRaw).trim()) || 0;
 
@@ -111,7 +111,7 @@ export function parsearOrdenesCompra(filasCrudas: Record<string, any>[]): ItemOr
     const cantidadRaw = fila['CANTIDAD'] ?? fila['Cantidad'] ?? 0;
     const idOcRaw = fila['N° DE OC'] ?? fila['N° OC'] ?? fila['N°'] ?? fila['OC'];
 
-    const ccOt = normalizarCodigo(ccOtRaw);
+    const ccOt = normalizarOt(ccOtRaw) || normalizarCodigo(ccOtRaw);
     const sku = normalizarCodigo(skuRaw);
     const cantidad = Number(String(cantidadRaw).trim()) || 0;
     const precio = fila['PRECIO'] !== undefined && fila['PRECIO'] !== null ? Number(fila['PRECIO']) : undefined;
@@ -136,6 +136,56 @@ export function parsearOrdenesCompra(filasCrudas: Record<string, any>[]): ItemOr
       comprador: fila['COMPRADOR'] ? String(fila['COMPRADOR']).trim() : undefined,
       estado: estadoLower === 'aprobado' ? 'Aprobado' : 'Emitido',
       rqSolpedRef: fila['REQUERIMIENTO  / SOLPED'] ? String(fila['REQUERIMIENTO  / SOLPED']).trim() : undefined,
+    });
+  }
+
+  return resultado;
+}
+
+/**
+ * Extrae y normaliza el código de OT o Centro de Costo desde el campo NOTA INGRESO.
+ * Si no contiene número de OT ni referencia válida (ej. "CONTEO FISICO"), retorna "".
+ */
+export function extraerOtDesdeNota(notaRaw?: unknown): string {
+  return normalizarOt(notaRaw);
+}
+
+/**
+ * Parser de movimientos de almacén (Reporte-Ingresos-detallado)
+ * Reglas:
+ *  - Filtrar solo MOVIMIENTO == "Salida"
+ *  - Extraer código de OT desde NOTA INGRESO
+ */
+export function parsearMovimientosAlmacen(filasCrudas: Record<string, any>[]): ItemSalidaAlmacen[] {
+  const resultado: ItemSalidaAlmacen[] = [];
+
+  for (const fila of filasCrudas) {
+    const movimiento = String(fila['MOVIMIENTO'] ?? fila['Movimiento'] ?? '').trim().toLowerCase();
+
+    // Solo procesar movimientos de Salida (despachos a OTs)
+    if (movimiento !== 'salida') {
+      continue;
+    }
+
+    const notaRaw = fila['NOTA INGRESO'] ?? fila['NOTA_INGRESO'] ?? fila['REFERENCIA'] ?? '';
+    const ot = extraerOtDesdeNota(notaRaw);
+    if (!ot) continue;
+
+    const sku = normalizarCodigo(fila['SKU'] ?? fila['Sku']);
+    if (!sku) continue;
+
+    const cantidadRaw = fila['CANTIDAD'] ?? fila['Cantidad'] ?? 0;
+    const cantidad = Number(String(cantidadRaw).trim()) || 0;
+
+    resultado.push({
+      idDocumento: fila['N° DOCUMENTO'] ? String(fila['N° DOCUMENTO']).trim() : undefined,
+      fechaMovimiento: normalizarFecha(fila['FECHA DE MOVIMIENTO'] ?? fila['FECHA']),
+      movimiento: 'Salida',
+      ot,
+      sku,
+      cantidad,
+      articulo: fila['ARTICULO'] ? String(fila['ARTICULO']).trim() : undefined,
+      notaIngresoOriginal: String(notaRaw).trim(),
     });
   }
 
