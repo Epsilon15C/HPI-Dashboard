@@ -1,4 +1,9 @@
-import { ItemRequerimiento, ItemOrdenCompra, ItemSalidaAlmacen } from '@/domain/types';
+import {
+  ItemRequerimiento,
+  ItemOrdenCompra,
+  ItemSalidaAlmacen,
+  RegistroSeguimientoOT,
+} from '@/domain/types';
 
 const DB_NAME = 'HPI_PROCUREMENT_CACHE';
 const STORE_NAME = 'session_data';
@@ -95,5 +100,73 @@ export async function limpiarSesionEnCache(): Promise<void> {
     });
   } catch (err) {
     console.warn('No se pudo limpiar la caché:', err);
+  }
+}
+
+const OT_TRACKING_SESSION_KEY = 'ot_tracking_session';
+
+/**
+ * Guarda los registros de Seguimiento de OT de manera independiente en IndexedDB.
+ */
+export async function guardarSeguimientoEnCache(
+  seguimientoOts: RegistroSeguimientoOT[]
+): Promise<void> {
+  try {
+    const db = await abrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(
+        { seguimientoOts, timestamp: new Date().toISOString() },
+        OT_TRACKING_SESSION_KEY
+      );
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('No se pudo guardar seguimiento OT en caché local:', err);
+  }
+}
+
+/**
+ * Recupera la sesión previa de Seguimiento de OT si existe.
+ */
+export async function obtenerSeguimientoEnCache(): Promise<{
+  seguimientoOts: RegistroSeguimientoOT[];
+  timestamp: string;
+} | null> {
+  try {
+    const db = await abrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(OT_TRACKING_SESSION_KEY);
+
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('No se pudo leer seguimiento OT de caché local:', err);
+    return null;
+  }
+}
+
+/**
+ * Elimina los datos de Seguimiento de OT guardados en caché.
+ */
+export async function limpiarSeguimientoEnCache(): Promise<void> {
+  try {
+    const db = await abrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(OT_TRACKING_SESSION_KEY);
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('No se pudo limpiar caché de seguimiento OT:', err);
   }
 }

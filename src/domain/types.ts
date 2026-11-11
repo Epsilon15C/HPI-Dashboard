@@ -112,3 +112,96 @@ export interface MetricasGerenciales {
   montoTotalSoles: number;
   montoTotalDolares: number;
 }
+
+// ============================================================================
+// MÓDULO DE SEGUIMIENTO DE ESTADOS Y PLAZOS DE OT (SPEC_SEGUIMIENTO_OT.md)
+// ============================================================================
+
+export type MacroEtapaOT =
+  | 'RECEPCION_EVALUACION'
+  | 'ESPERA_APROBACION'
+  | 'EN_REPARACION'
+  | 'GARANTIA'
+  | 'CERRADA';
+
+export type EstadoPlazoCalculado =
+  | 'RETRASADA'
+  | 'POR_VENCER'
+  | 'EN_PLAZO'
+  | 'SIN_FECHA_ENTREGA'
+  | 'ENTREGADA_A_TIEMPO'
+  | 'ENTREGADA_FUERA_FECHA'
+  | 'CERRADA_OTRO';
+
+export interface RegistroSeguimientoOT {
+  ot: string; // Normalizado: mayúsculas, sin espacios extremos (ej. "2411", "G.2352.1")
+  unidadNegocio?: string;
+  cliente?: string;
+  componente?: string;
+  observaciones?: string;
+  prioridad?: string;
+  estadoOriginal: string; // Valor crudo en columna "Estado OT"
+  estadoEfectivo: string; // "En Garantía" si ot empieza con G, si no estadoOriginal
+  esGarantia: boolean;
+  fechaIngreso?: string; // YYYY-MM-DD
+  fechaEvaluacion?: string;
+  fechaEnvioEvaluacion?: string;
+  fechaAprobacion?: string; // YYYY-MM-DD
+  numDias?: number;
+  fechaPorEntregar?: string; // YYYY-MM-DD (Fecha de entrega acordada)
+  estadoPlazoExcel?: string;
+  fechaProyectada1?: string;
+  fechaProyectada2?: string;
+  fechaProyectadaTaller?: string;
+  fechaTermino?: string;
+  fechaDespacho?: string;
+  oc?: string;
+  cotizacion?: string;
+  guias?: string;
+  picking?: string;
+  facturas?: string;
+}
+
+export interface SeguimientoOTProcesado extends RegistroSeguimientoOT {
+  macroEtapa: MacroEtapaOT;
+  estaCerrada: boolean;
+  estadoPlazoCalculado: EstadoPlazoCalculado;
+  diasAtraso: number; // > 0 cuando está retrasada o entregada fuera de fecha
+  diasRestantes: number | null; // Positivo si aún queda plazo, negativo si venció
+  diasEnTaller: number | null; // Días transcurridos desde fechaIngreso hasta fechaReferencia
+}
+
+export interface MetricasSeguimientoOT {
+  totalOts: number;
+  totalActivas: number;
+  totalCerradas: number;
+  totalRetrasadas: number;
+  totalPorVencer: number;
+  totalEnPlazo: number;
+  totalSinFechaEntrega: number;
+  totalGarantias: number;
+  totalSinAprobacion: number;
+  promedioDiasAtraso: number;
+  maxDiasAtraso: number;
+  porcentajeCumplimientoOtd: number; // 0 a 100 sobre cerradas evaluables (Completado / Liquidado)
+  conteoPorMacroEtapa: Record<MacroEtapaOT, number>;
+}
+
+export type ModoFiltroFechaOT = 'SOLAPAMIENTO' | 'INGRESO' | 'ENTREGA';
+
+export type TipoSegmentoGantt = 'ESPERA' | 'COMPROMISO' | 'RETRASO';
+
+export interface SegmentoGantt {
+  tipo: TipoSegmentoGantt;
+  inicio: string; // YYYY-MM-DD (recortado a la ventana)
+  fin: string; // YYYY-MM-DD (recortado a la ventana)
+  leftPct: number; // 0 a 100
+  widthPct: number; // 0 a 100
+}
+
+export interface BarraGanttOT {
+  item: SeguimientoOTProcesado;
+  inicioReal: string;
+  finReal: string;
+  segmentos: SegmentoGantt[];
+}
